@@ -1,80 +1,48 @@
-name: Build APK
+import 'package:flutter/material.dart';
 
-on:
-  push:
-    branches: [main]
-  workflow_dispatch:
+import '../../core/services/library_controller.dart';
+import '../../core/settings/app_settings.dart';
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: vibe
-    steps:
-      - uses: actions/checkout@v4
+class SettingsPage extends StatelessWidget {
+  const SettingsPage({super.key});
 
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-
-      - name: Générer le projet Android
-        run: |
-          mkdir -p /tmp/keep
-          cp -r lib /tmp/keep/lib
-          cp pubspec.yaml /tmp/keep/pubspec.yaml
-          flutter create --platforms=android --org com.williams.vibe --project-name vibe .
-          rm -rf lib test
-          cp -r /tmp/keep/lib lib
-          cp /tmp/keep/pubspec.yaml pubspec.yaml
-
-      - name: Configurer Android (permissions, lecture en arrière-plan)
-        run: python3 tool/patch_android.py
-
-      - name: Désactiver le lint des plugins (bug connu)
-        run: |
-          if [ -f android/build.gradle.kts ]; then
-          cat >> android/build.gradle.kts <<'EOF'
-
-          subprojects {
-              tasks.configureEach {
-                  if (name.startsWith("lintVital")) {
-                      enabled = false
-                  }
-              }
-          }
-          EOF
-          elif [ -f android/build.gradle ]; then
-          cat >> android/build.gradle <<'EOF'
-
-          subprojects {
-              tasks.configureEach { task ->
-                  if (task.name.startsWith('lintVital')) {
-                      task.enabled = false
-                  }
-              }
-          }
-          EOF
-          fi
-
-      - name: Dépendances
-        run: flutter pub get
-
-      - name: Analyse du code
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
-
-      - name: Compiler l'APK release
-        run: flutter build apk --release --no-shrink
-
-      - name: Publier l'APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: vibe-apk
-          path: vibe/build/app/outputs/flutter-apk/app-release.apk
-
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: appSettings,
+      builder: (context, _) {
+        return Scaffold(
+          appBar: AppBar(title: const Text('Réglages')),
+          body: ListView(
+            children: [
+              SwitchListTile(
+                title: const Text('Effets allégés'),
+                subtitle: const Text(
+                  'Coupe les animations de l’écran de lecture pour économiser la batterie',
+                ),
+                value: appSettings.lightEffects,
+                onChanged: appSettings.setLightEffects,
+              ),
+              ListTile(
+                leading: const Icon(Icons.refresh),
+                title: const Text('Réanalyser mes musiques'),
+                subtitle: const Text('Relance la détection des morceaux'),
+                onTap: libraryController.requestAndScan,
+              ),
+              const ListTile(
+                leading: Icon(Icons.equalizer),
+                title: Text('Égaliseur'),
+                subtitle: Text('Arrive en phase 9'),
+              ),
+              const ListTile(
+                leading: Icon(Icons.info_outline),
+                title: Text('Version'),
+                subtitle: Text('Vibe 0.3.1 (arrière-plan, minuterie, tri, titres propres)'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
