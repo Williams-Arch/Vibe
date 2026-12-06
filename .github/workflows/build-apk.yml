@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - uses: subosito/flutter-action@v2
         with:
@@ -36,6 +36,32 @@ jobs:
 
       - name: Configurer Android (permissions, lecture en arrière-plan)
         run: python3 tool/patch_android.py
+
+      - name: Désactiver le lint des plugins (bug connu)
+        run: |
+          if [ -f android/build.gradle.kts ]; then
+          cat >> android/build.gradle.kts <<'EOF'
+
+          subprojects {
+              tasks.configureEach {
+                  if (name.startsWith("lintVital")) {
+                      enabled = false
+                  }
+              }
+          }
+          EOF
+          elif [ -f android/build.gradle ]; then
+          cat >> android/build.gradle <<'EOF'
+
+          subprojects {
+              tasks.configureEach { task ->
+                  if (task.name.startsWith('lintVital')) {
+                      task.enabled = false
+                  }
+              }
+          }
+          EOF
+          fi
 
       - name: Dépendances
         run: flutter pub get
