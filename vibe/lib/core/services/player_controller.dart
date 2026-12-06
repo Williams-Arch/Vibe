@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -15,15 +16,69 @@ class PlayerController extends ChangeNotifier {
   int _index = 0;
   bool _shuffle = false;
   LoopMode _loop = LoopMode.off;
+  Timer? _sleepTimer;
+  DateTime? _sleepEndsAt;
+  bool _sleepEndOfTrack = false;
 
   PlayerController() {
     player.currentIndexStream.listen((i) {
       if (i != null && i != _index && i < _queue.length) {
+        if (_sleepEndOfTrack) {
+          _sleepEndOfTrack = false;
+          player.pause();
+          player.seek(Duration.zero);
+        }
         _index = i;
         notifyListeners();
       }
     });
-    player.playerStateStream.listen((_) => notifyListeners());
+    player.playerStateStream.listen((st) {
+      if (st.processingState == ProcessingState.completed &&
+          _sleepEndOfTrack) {
+        _sleepEndOfTrack = false;
+      }
+      notifyListeners();
+    });
+  }
+
+  bool get sleepActive => _sleepEndsAt != null || _sleepEndOfTrack;
+  DateTime? get sleepEndsAt => _sleepEndsAt;
+  bool get sleepEndOfTrack => _sleepEndOfTrack;
+
+  void setSleepTimer(Duration d) {
+    cancelSleep(notify: false);
+    _sleepEndsAt = DateTime.now().add(d);
+    _sleepTimer = Timer(d, () async {
+      _sleepTimer = null;
+      _sleepEndsAt = null;
+      try {
+        await player.pause();
+      } catch (_) {}
+      notifyListeners();
+    });
+    notifyListeners();
+  }
+
+  void setSleepEndOfTrack() {
+    cancelSleep(notify: false);
+    _sleepEndOfTrack = true;
+    notifyListeners();
+  }
+
+  void cancelSleep({bool notify = true}) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepEndsAt = null;
+    _sleepEndOfTrack = false;
+    if (notify) notifyListeners();
+  }
+
+  /// Met à jour un morceau de la file (après modification du titre/artiste).
+  void refreshTrack(Track t) {
+    for (var i = 0; i < _queue.length; i++) {
+      if (_queue[i].path == t.path) _queue[i] = t;
+    }
+    notifyListeners();
   }
 
   List<Track> get queue => _queue;

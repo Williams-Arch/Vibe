@@ -12,6 +12,7 @@ Future<void> main() async {
     androidNotificationChannelId: 'com.williams.vibe.channel.audio',
     androidNotificationChannelName: 'Lecture Vibe',
     androidNotificationOngoing: true,
+    androidNotificationIcon: 'drawable/ic_stat_vibe',
   );
   await Future.wait([
     themeController.load(),

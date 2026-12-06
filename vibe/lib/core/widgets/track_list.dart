@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../models/sort_mode.dart';
 import '../models/track.dart';
 import '../services/player_controller.dart';
-
+import '../settings/app_settings.dart';
 class TrackTile extends StatelessWidget {
   final Track track;
   final VoidCallback onTap;
@@ -29,6 +30,32 @@ class TrackTile extends StatelessWidget {
   }
 }
 
+/// Bouton « Trier par » (mémorisé dans les réglages).
+class SortButton extends StatelessWidget {
+  const SortButton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: appSettings,
+      builder: (context, _) => PopupMenuButton<SortMode>(
+        tooltip: 'Trier par',
+        icon: const Icon(Icons.sort),
+        initialValue: appSettings.sortMode,
+        onSelected: appSettings.setSortMode,
+        itemBuilder: (context) => [
+          for (final m in SortMode.values)
+            CheckedPopupMenuItem<SortMode>(
+              value: m,
+              checked: m == appSettings.sortMode,
+              child: Text(m.label),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Liste de morceaux : toucher un titre lance la lecture de toute la liste.
 class TrackListView extends StatelessWidget {
   final List<Track> tracks;
@@ -37,13 +64,19 @@ class TrackListView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView.builder(
-      itemCount: tracks.length,
-      itemExtent: 64,
-      itemBuilder: (context, i) {
-        return TrackTile(
-          track: tracks[i],
-          onTap: () => playerController.playQueue(tracks, i),
+    return ListenableBuilder(
+      listenable: appSettings,
+      builder: (context, _) {
+        final sorted = sortTracks(tracks, appSettings.sortMode);
+        return ListView.builder(
+          itemCount: sorted.length,
+          itemExtent: 64,
+          itemBuilder: (context, i) {
+            return TrackTile(
+              track: sorted[i],
+              onTap: () => playerController.playQueue(sorted, i),
+            );
+          },
         );
       },
     );

@@ -17,6 +17,7 @@ class TrackListPage extends StatelessWidget {
       appBar: AppBar(
         title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
+          const SortButton(),
           IconButton(
             tooltip: 'Lecture aléatoire',
             onPressed: () => playerController.playShuffled(tracks),

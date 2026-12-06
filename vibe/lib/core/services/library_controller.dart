@@ -4,9 +4,12 @@ import 'dart:io';
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../models/track.dart';
+import 'player_controller.dart';
+import 'title_cleaner.dart';
 
 enum LibraryStatus { idle, needPermission, scanning, ready }
 
@@ -29,6 +32,7 @@ class LibraryController extends ChangeNotifier {
   bool _started = false;
   bool _scanning = false;
   final Map<String, Track> _cacheByPath = {};
+  Map<String, Map<String, String>> _overrides = {};
 
   List<Track> get tracks => _tracks;
   LibraryStatus get status => _status;
@@ -48,6 +52,7 @@ class LibraryController extends ChangeNotifier {
   Future<void> start() async {
     if (_started) return;
     _started = true;
+    await _loadOverrides();
     await _loadCache();
     await requestAndScan();
     try {
@@ -87,6 +92,45 @@ class LibraryController extends ChangeNotifier {
           (storage?.isPermanentlyDenied ?? false);
     } catch (_) {}
     return false;
+  }
+
+  Future<void> _loadOverrides() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('track_overrides');
+      if (raw == null) return;
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      _overrides = map.map(
+        (k, v) => MapEntry(
+          k,
+          (v as Map<String, dynamic>).map((a, b) => MapEntry(a, b as String)),
+        ),
+      );
+    } catch (_) {}
+  }
+
+  Track _applyOverride(Track t) {
+    final o = _overrides[t.path];
+    if (o == null) return t;
+    return t.copyWith(title: o['t'], artist: o['a']);
+  }
+
+  /// Change le titre et l'artiste affichés dans Vibe (le fichier n'est pas modifié).
+  Future<void> editTrack(Track t, String title, String artist) async {
+    final newTitle = title.trim().isEmpty ? t.title : title.trim();
+    final newArtist = artist.trim().isEmpty ? t.artist : artist.trim();
+    final nt = t.copyWith(title: newTitle, artist: newArtist);
+    _overrides[t.path] = {'t': newTitle, 'a': newArtist};
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('track_overrides', jsonEncode(_overrides));
+    } catch (_) {}
+    final i = _tracks.indexWhere((x) => x.path == t.path);
+    if (i >= 0) _tracks[i] = nt;
+    _cacheByPath[t.path] = nt;
+    playerController.refreshTrack(nt);
+    notifyListeners();
+    await _saveCache();
   }
 
   Future<File> _cacheFile() async {
@@ -186,15 +230,16 @@ class LibraryController extends ChangeNotifier {
 
   Track _readTrack(String path) {
     final cached = _cacheByPath[path];
-    if (cached != null) return cached;
+    if (cached != null && cached.modifiedMs > 0) return _applyOverride(cached);
 
     final file = File(path);
     final name = path.split('/').last;
     final dot = name.lastIndexOf('.');
     final base = dot > 0 ? name.substring(0, dot) : name;
 
-    var title = base;
-    var artist = 'Artiste inconnu';
+    final cleaned = cleanFileName(base);
+    var title = cleaned.title;
+    var artist = cleaned.artist ?? 'Artiste inconnu';
     var album = 'Album inconnu';
     var ms = 0;
     try {
@@ -208,13 +253,26 @@ class LibraryController extends ChangeNotifier {
       ms = md.duration?.inMilliseconds ?? 0;
     } catch (_) {}
 
-    return Track(
-      path: path,
-      title: title,
-      artist: artist,
-      album: album,
-      folder: file.parent.path,
-      durationMs: ms,
+    var size = 0;
+    var modified = 1;
+    try {
+      final st = file.statSync();
+      size = st.size;
+      modified = st.modified.millisecondsSinceEpoch;
+      if (modified <= 0) modified = 1;
+    } catch (_) {}
+
+    return _applyOverride(
+      Track(
+        path: path,
+        title: title,
+        artist: artist,
+        album: album,
+        folder: file.parent.path,
+        durationMs: ms,
+        sizeBytes: size,
+        modifiedMs: modified,
+      ),
     );
   }
 }

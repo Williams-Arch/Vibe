@@ -52,6 +52,7 @@ class LibraryPage extends StatelessWidget {
             appBar: AppBar(
               title: const Text('Bibliothèque'),
               actions: [
+                const SortButton(),
                 IconButton(
                   tooltip: 'Actualiser',
                   onPressed: libraryController.requestAndScan,
