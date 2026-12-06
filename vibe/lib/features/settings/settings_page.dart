@@ -2,10 +2,61 @@ import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../core/services/library_controller.dart';
+import '../../core/services/player_controller.dart';
 import '../../core/settings/app_settings.dart';
 
-class SettingsPage extends StatelessWidget {
+class _DiagRow {
+  final String label;
+  final String value;
+  final bool ok;
+  const _DiagRow(this.label, this.value, this.ok);
+}
+
+String _fr(PermissionStatus s) {
+  if (s.isGranted) return 'autorisé';
+  if (s.isPermanentlyDenied) return 'refusé (définitif)';
+  if (s.isLimited) return 'limité';
+  return 'refusé';
+}
+
+Future<_DiagRow> _perm(String label, Permission p) async {
+  try {
+    final s = await p.status;
+    return _DiagRow(label, _fr(s), s.isGranted);
+  } catch (_) {
+    return _DiagRow(label, 'inconnu', false);
+  }
+}
+
+Future<List<_DiagRow>> _loadDiag() async {
+  final rows = <_DiagRow>[
+    await _perm('Notifications', Permission.notification),
+    await _perm('Musique et audio', Permission.audio),
+    await _perm('Stockage (anciens Android)', Permission.storage),
+    await _perm('Sans restriction batterie', Permission.ignoreBatteryOptimizations),
+  ];
+  final player = playerController.player;
+  rows.add(
+    _DiagRow(
+      'Lecteur',
+      '${player.processingState.name}${player.playing ? ', en lecture' : ''}',
+      true,
+    ),
+  );
+  return rows;
+}
+
+class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  late Future<List<_DiagRow>> _diag = _loadDiag();
+
+  void _refresh() => setState(() => _diag = _loadDiag());
 
   @override
   Widget build(BuildContext context) {
@@ -30,7 +81,66 @@ class SettingsPage extends StatelessWidget {
                 subtitle: const Text('Relance la détection des morceaux'),
                 onTap: libraryController.requestAndScan,
               ),
-              const _BackgroundSection(),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.battery_charging_full),
+                title: const Text('Autoriser en arrière-plan'),
+                subtitle: const Text(
+                  'Évite que le téléphone coupe la musique quand tu quittes l’app',
+                ),
+                onTap: () async {
+                  try {
+                    await Permission.ignoreBatteryOptimizations.request();
+                  } catch (_) {}
+                  _refresh();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.settings_applications),
+                title: const Text('Ouvrir les réglages de Vibe'),
+                subtitle: const Text('Notifications, batterie, autorisations'),
+                onTap: openAppSettings,
+              ),
+              ExpansionTile(
+                leading: const Icon(Icons.health_and_safety_outlined),
+                title: const Text('Diagnostic de la lecture'),
+                onExpansionChanged: (open) {
+                  if (open) _refresh();
+                },
+                children: [
+                  FutureBuilder<List<_DiagRow>>(
+                    future: _diag,
+                    builder: (context, snap) {
+                      final rows = snap.data;
+                      if (rows == null) {
+                        return const Padding(
+                          padding: EdgeInsets.all(16),
+                          child: LinearProgressIndicator(),
+                        );
+                      }
+                      return Column(
+                        children: [
+                          for (final r in rows)
+                            ListTile(
+                              dense: true,
+                              leading: Icon(
+                                r.ok ? Icons.check_circle : Icons.cancel,
+                                color: r.ok ? Colors.green : Colors.redAccent,
+                              ),
+                              title: Text(r.label),
+                              subtitle: Text(r.value),
+                            ),
+                          TextButton(
+                            onPressed: _refresh,
+                            child: const Text('Actualiser'),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ],
+              ),
+              const Divider(),
               const ListTile(
                 leading: Icon(Icons.equalizer),
                 title: Text('Égaliseur'),
@@ -39,114 +149,12 @@ class SettingsPage extends StatelessWidget {
               const ListTile(
                 leading: Icon(Icons.info_outline),
                 title: Text('Version'),
-                subtitle: Text('Vibe 0.3.1 (arrière-plan, minuterie, tri, titres propres)'),
+                subtitle: Text('Vibe 0.3.0'),
               ),
             ],
           ),
         );
       },
-    );
-  }
-}
-
-/// Diagnostic et réglages pour que la musique reste active en arrière-plan.
-class _BackgroundSection extends StatefulWidget {
-  const _BackgroundSection();
-
-  @override
-  State<_BackgroundSection> createState() => _BackgroundSectionState();
-}
-
-class _BackgroundSectionState extends State<_BackgroundSection>
-    with WidgetsBindingObserver {
-  bool? _notif;
-  bool? _battery;
-  bool? _audio;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _refresh();
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refresh();
-  }
-
-  Future<void> _refresh() async {
-    bool? n, b, a;
-    try {
-      n = await Permission.notification.isGranted;
-    } catch (_) {}
-    try {
-      b = await Permission.ignoreBatteryOptimizations.isGranted;
-    } catch (_) {}
-    try {
-      a = (await Permission.audio.isGranted) ||
-          (await Permission.storage.isGranted);
-    } catch (_) {}
-    if (!mounted) return;
-    setState(() {
-      _notif = n;
-      _battery = b;
-      _audio = a;
-    });
-  }
-
-  Future<void> _allowBackground() async {
-    try {
-      await Permission.notification.request();
-      await Permission.ignoreBatteryOptimizations.request();
-    } catch (_) {}
-    await _refresh();
-  }
-
-  Widget _row(String label, bool? ok) {
-    final icon = ok == null
-        ? Icons.help_outline
-        : (ok ? Icons.check_circle : Icons.cancel);
-    final color = ok == null
-        ? Colors.grey
-        : (ok ? Colors.greenAccent : Colors.redAccent);
-    return ListTile(
-      dense: true,
-      leading: Icon(icon, color: color),
-      title: Text(label),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        const Divider(),
-        ListTile(
-          leading: const Icon(Icons.bolt),
-          title: const Text('Autoriser en arrière-plan'),
-          subtitle: const Text(
-            'Notifications et exemption de batterie pour que la musique ne s’arrête pas',
-          ),
-          onTap: _allowBackground,
-        ),
-        ListTile(
-          leading: const Icon(Icons.settings_applications),
-          title: const Text('Ouvrir les réglages de Vibe'),
-          subtitle: const Text('Batterie : choisis « Sans restriction »'),
-          onTap: () => openAppSettings(),
-        ),
-        _row('Accès aux musiques', _audio),
-        _row('Notifications autorisées', _notif),
-        _row('Batterie sans restriction', _battery),
-        const Divider(),
-      ],
     );
   }
 }

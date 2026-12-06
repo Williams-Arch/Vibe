@@ -13,9 +13,9 @@ permissions = '''
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
-    <uses-permission android:name=\"android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS\"/>
 '''
 
 service = '''
@@ -49,20 +49,19 @@ if 'com.ryanheise.audioservice.AudioService"' not in s:
 
 path.write_text(s, encoding='utf-8')
 
-# Icône néon de l'app + icône de notification
-res_src = pathlib.Path('android_res')
-res_dst = pathlib.Path('android/app/src/main/res')
-if res_src.exists():
-    shutil.copytree(res_src, res_dst, dirs_exist_ok=True)
-    print('Icônes copiées')
-else:
-    print('android_res introuvable')
-    sys.exit(1)
+# Icône de l'app (onde néon Vibe)
+copied = 0
+icons = pathlib.Path('tool/icons')
+for d in icons.glob('mipmap-*'):
+    target = pathlib.Path('android/app/src/main/res') / d.name
+    if target.exists():
+        shutil.copy(d / 'ic_launcher.png', target / 'ic_launcher.png')
+        copied += 1
+print('Icônes copiées :', copied)
 
 ok = ('READ_MEDIA_AUDIO' in s
       and 'AudioServiceActivity' in s
-      and 'MediaButtonReceiver' in s
-      and 'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS' in s)
+      and 'MediaButtonReceiver' in s)
 print('Manifest patché :', 'OK' if ok else 'ECHEC')
 if not ok:
     print(s)

@@ -4,16 +4,17 @@ import 'dart:io';
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../models/sort_mode.dart';
 import '../models/track.dart';
-import 'player_controller.dart';
+import '../settings/app_settings.dart';
 import 'title_cleaner.dart';
+import 'user_data_store.dart';
 
 enum LibraryStatus { idle, needPermission, scanning, ready }
 
-/// Détecte les musiques du téléphone, les mémorise et les met à disposition.
+/// Détecte les musiques du téléphone, les mémorise, les trie et les met à disposition.
 class LibraryController extends ChangeNotifier {
   static const _exts = {'mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg', 'opus'};
   static const _skipDirs = {
@@ -24,7 +25,9 @@ class LibraryController extends ChangeNotifier {
     'recordings',
   };
 
-  List<Track> _tracks = [];
+  List<Track> _raw = [];
+  List<Track> _view = [];
+  Map<String, Track> _byPath = {};
   LibraryStatus _status = LibraryStatus.idle;
   int _scanned = 0;
   int _total = 0;
@@ -32,27 +35,71 @@ class LibraryController extends ChangeNotifier {
   bool _started = false;
   bool _scanning = false;
   final Map<String, Track> _cacheByPath = {};
-  Map<String, Map<String, String>> _overrides = {};
 
-  List<Track> get tracks => _tracks;
+  LibraryController() {
+    userDataStore.addListener(_rebuildView);
+    appSettings.addListener(_rebuildView);
+  }
+
+  /// Morceaux triés selon le réglage choisi, avec les titres modifiés appliqués.
+  List<Track> get tracks => _view;
   LibraryStatus get status => _status;
   int get scanned => _scanned;
   int get total => _total;
   bool get permanentlyDenied => _permanentlyDenied;
 
+  Track? byPath(String path) => _byPath[path];
+
   Map<String, List<Track>> groupBy(String Function(Track) keyOf) {
     final map = <String, List<Track>>{};
-    for (final t in _tracks) {
+    for (final t in _view) {
       map.putIfAbsent(keyOf(t), () => <Track>[]).add(t);
     }
     return map;
+  }
+
+  void _rebuildView() {
+    final list = _raw.map(userDataStore.apply).toList();
+    final i = appSettings.sortIndex;
+    final mode =
+        (i >= 0 && i < SortMode.values.length) ? SortMode.values[i] : SortMode.recent;
+    int cmpTitle(Track a, Track b) =>
+        a.title.toLowerCase().compareTo(b.title.toLowerCase());
+    switch (mode) {
+      case SortMode.recent:
+        list.sort((a, b) => b.addedMs.compareTo(a.addedMs));
+        break;
+      case SortMode.oldest:
+        list.sort((a, b) => a.addedMs.compareTo(b.addedMs));
+        break;
+      case SortMode.titleAsc:
+        list.sort(cmpTitle);
+        break;
+      case SortMode.titleDesc:
+        list.sort((a, b) => cmpTitle(b, a));
+        break;
+      case SortMode.artist:
+        list.sort((a, b) {
+          final c = a.artist.toLowerCase().compareTo(b.artist.toLowerCase());
+          return c != 0 ? c : cmpTitle(a, b);
+        });
+        break;
+      case SortMode.duration:
+        list.sort((a, b) => b.durationMs.compareTo(a.durationMs));
+        break;
+      case SortMode.size:
+        list.sort((a, b) => b.size.compareTo(a.size));
+        break;
+    }
+    _view = list;
+    _byPath = {for (final t in list) t.path: t};
+    notifyListeners();
   }
 
   /// Appelé une fois au lancement : charge la mémoire, demande l'accès, analyse.
   Future<void> start() async {
     if (_started) return;
     _started = true;
-    await _loadOverrides();
     await _loadCache();
     await requestAndScan();
     try {
@@ -94,48 +141,9 @@ class LibraryController extends ChangeNotifier {
     return false;
   }
 
-  Future<void> _loadOverrides() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString('track_overrides');
-      if (raw == null) return;
-      final map = jsonDecode(raw) as Map<String, dynamic>;
-      _overrides = map.map(
-        (k, v) => MapEntry(
-          k,
-          (v as Map<String, dynamic>).map((a, b) => MapEntry(a, b as String)),
-        ),
-      );
-    } catch (_) {}
-  }
-
-  Track _applyOverride(Track t) {
-    final o = _overrides[t.path];
-    if (o == null) return t;
-    return t.copyWith(title: o['t'], artist: o['a']);
-  }
-
-  /// Change le titre et l'artiste affichés dans Vibe (le fichier n'est pas modifié).
-  Future<void> editTrack(Track t, String title, String artist) async {
-    final newTitle = title.trim().isEmpty ? t.title : title.trim();
-    final newArtist = artist.trim().isEmpty ? t.artist : artist.trim();
-    final nt = t.copyWith(title: newTitle, artist: newArtist);
-    _overrides[t.path] = {'t': newTitle, 'a': newArtist};
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('track_overrides', jsonEncode(_overrides));
-    } catch (_) {}
-    final i = _tracks.indexWhere((x) => x.path == t.path);
-    if (i >= 0) _tracks[i] = nt;
-    _cacheByPath[t.path] = nt;
-    playerController.refreshTrack(nt);
-    notifyListeners();
-    await _saveCache();
-  }
-
   Future<File> _cacheFile() async {
     final dir = await getApplicationSupportDirectory();
-    return File('${dir.path}/library.json');
+    return File('${dir.path}/library_v2.json');
   }
 
   Future<void> _loadCache() async {
@@ -143,15 +151,14 @@ class LibraryController extends ChangeNotifier {
       final file = await _cacheFile();
       if (!await file.exists()) return;
       final raw = jsonDecode(await file.readAsString()) as List<dynamic>;
-      final list = raw
-          .map((e) => Track.fromJson(e as Map<String, dynamic>))
-          .toList();
+      final list =
+          raw.map((e) => Track.fromJson(e as Map<String, dynamic>)).toList();
       for (final t in list) {
         _cacheByPath[t.path] = t;
       }
-      _tracks = list;
+      _raw = list;
       _status = LibraryStatus.ready;
-      notifyListeners();
+      _rebuildView();
     } catch (_) {}
   }
 
@@ -159,7 +166,7 @@ class LibraryController extends ChangeNotifier {
     try {
       final file = await _cacheFile();
       await file.writeAsString(
-        jsonEncode(_tracks.map((t) => t.toJson()).toList()),
+        jsonEncode(_raw.map((t) => t.toJson()).toList()),
       );
     } catch (_) {}
   }
@@ -188,16 +195,13 @@ class LibraryController extends ChangeNotifier {
       }
     } catch (_) {}
 
-    found.sort(
-      (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
-    );
-    _tracks = found;
+    _raw = found;
     for (final t in found) {
       _cacheByPath[t.path] = t;
     }
     _status = LibraryStatus.ready;
     _scanning = false;
-    notifyListeners();
+    _rebuildView();
     await _saveCache();
   }
 
@@ -230,7 +234,7 @@ class LibraryController extends ChangeNotifier {
 
   Track _readTrack(String path) {
     final cached = _cacheByPath[path];
-    if (cached != null && cached.modifiedMs > 0) return _applyOverride(cached);
+    if (cached != null) return cached;
 
     final file = File(path);
     final name = path.split('/').last;
@@ -253,26 +257,23 @@ class LibraryController extends ChangeNotifier {
       ms = md.duration?.inMilliseconds ?? 0;
     } catch (_) {}
 
+    var added = 0;
     var size = 0;
-    var modified = 1;
     try {
       final st = file.statSync();
+      added = st.modified.millisecondsSinceEpoch;
       size = st.size;
-      modified = st.modified.millisecondsSinceEpoch;
-      if (modified <= 0) modified = 1;
     } catch (_) {}
 
-    return _applyOverride(
-      Track(
-        path: path,
-        title: title,
-        artist: artist,
-        album: album,
-        folder: file.parent.path,
-        durationMs: ms,
-        sizeBytes: size,
-        modifiedMs: modified,
-      ),
+    return Track(
+      path: path,
+      title: title,
+      artist: artist,
+      album: album,
+      folder: file.parent.path,
+      durationMs: ms,
+      addedMs: added,
+      size: size,
     );
   }
 }

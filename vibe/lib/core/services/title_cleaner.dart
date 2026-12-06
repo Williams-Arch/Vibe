@@ -1,47 +1,44 @@
-/// Nettoie un nom de fichier du type "kulturr_-_Tuba__Clip_officiel_(256k)".
+/// Nettoie un nom de fichier téléchargé (ex. « kulturr_-_Tuba__Clip_officiel_(256k) »)
+/// et en sort un titre lisible et, si possible, l'artiste.
 class CleanedName {
   final String title;
   final String? artist;
   const CleanedName(this.title, this.artist);
 }
 
-final RegExp _bracket = RegExp(r'[\(\[\{][^\)\]\}]*[\)\]\}]');
-final RegExp _junkInBracket = RegExp(
-  r'(\d{2,3}\s*k(bps)?|kbps|official|officiel|officielle|clip|lyric|lyrics|paroles|audio|video|vidéo|\bhd\b|\bhq\b|\b4k\b|visuali[sz]er|\bmv\b|explicit)',
-  caseSensitive: false,
-);
-final RegExp _junkPhrase = RegExp(
-  r'(clip officiel|clip official|official music video|official video|official audio|lyric video|lyrics video|audio officiel|vidéo officielle|video officielle|paroles)',
-  caseSensitive: false,
-);
-final RegExp _edges = RegExp(r'^[\s\-–|]+|[\s\-–|]+$');
-
 CleanedName cleanFileName(String base) {
-  var s = base.replaceAll('_', ' ');
-  s = s.replaceAllMapped(
-    _bracket,
-    (m) => _junkInBracket.hasMatch(m.group(0)!) ? ' ' : m.group(0)!,
+  var t = base.replaceAll('_', ' ');
+  t = t.replaceAll(RegExp(r'\(\s*\d{3,4}p\s*\)', caseSensitive: false), ' ');
+  t = t.replaceAll(
+    RegExp(r'\(\s*\d{2,3}\s*k(bps)?\s*\)', caseSensitive: false),
+    ' ',
   );
-  s = s.replaceAll(_junkPhrase, ' ');
-  s = s.replaceAll(RegExp(r'\s+'), ' ').replaceAll(_edges, '').trim();
+  t = t.replaceAll(RegExp(r'\b20\d{6}\b(\s+\d{3,})?'), ' ');
+  t = t.replaceAll(
+    RegExp(
+      r'[\(\[][^\)\]]*(official|officiel|clip|video|vidéo|lyrics?|paroles|audio|visualizer)[^\)\]]*[\)\]]',
+      caseSensitive: false,
+    ),
+    ' ',
+  );
+  t = t.replaceAll(
+    RegExp(
+      r'\s+(official\s+(music\s+)?(video|audio)|clip\s+officiel|paroles|lyrics?)\s*$',
+      caseSensitive: false,
+    ),
+    ' ',
+  );
+  t = t.replaceAll(RegExp(r'\s+'), ' ').trim();
+  t = t.replaceAll(RegExp(r'^[\-\|\s]+|[\-\|\s]+$'), '').trim();
+  if (t.isEmpty) t = base.replaceAll('_', ' ').trim();
 
-  String? artist;
-  var title = s;
-  final idx = s.indexOf(' - ');
-  if (idx > 0 && idx + 3 < s.length) {
-    final left = s.substring(0, idx).trim();
-    final right = s.substring(idx + 3).trim();
-    if (right.isNotEmpty) {
-      if (RegExp(r'^\d{1,3}$').hasMatch(left)) {
-        title = right;
-      } else {
-        artist = left;
-        title = right;
-      }
+  final m = RegExp(r'\s[-–—]\s').firstMatch(t);
+  if (m != null) {
+    final a = t.substring(0, m.start).trim();
+    final b = t.substring(m.end).trim();
+    if (a.isNotEmpty && b.isNotEmpty && a.length <= 60) {
+      return CleanedName(b, a);
     }
   }
-  title = title.replaceAll(_edges, '').trim();
-  if (title.isEmpty) title = base;
-  if (artist != null && artist.isEmpty) artist = null;
-  return CleanedName(title, artist);
+  return CleanedName(t, null);
 }

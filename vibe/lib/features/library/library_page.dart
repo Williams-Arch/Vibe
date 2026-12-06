@@ -1,14 +1,51 @@
 import 'package:flutter/material.dart';
 
+import '../../core/models/sort_mode.dart';
 import '../../core/models/track.dart';
 import '../../core/services/library_controller.dart';
+import '../../core/services/user_data_store.dart';
+import '../../core/settings/app_settings.dart';
 import '../../core/widgets/permission_card.dart';
 import '../../core/widgets/soon_placeholder.dart';
+import '../../core/widgets/track_actions.dart';
 import '../../core/widgets/track_list.dart';
+import 'playlist_page.dart';
 import 'track_list_page.dart';
 
 class LibraryPage extends StatelessWidget {
   const LibraryPage({super.key});
+
+  void _showSort(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ListTile(
+                title: Text(
+                  'Trier par',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              for (final m in SortMode.values)
+                ListTile(
+                  title: Text(m.label),
+                  trailing: appSettings.sortIndex == m.index
+                      ? const Icon(Icons.check)
+                      : null,
+                  onTap: () {
+                    appSettings.setSortIndex(m.index);
+                    Navigator.pop(ctx);
+                  },
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -43,16 +80,37 @@ class LibraryPage extends StatelessWidget {
                 icon: Icons.folder,
                 labelOf: (key) => key.split('/').last,
               ),
+              ListenableBuilder(
+                listenable: userDataStore,
+                builder: (context, _) {
+                  final favs = lib.tracks
+                      .where((t) => userDataStore.isFavorite(t.path))
+                      .toList();
+                  if (favs.isEmpty) {
+                    return const SoonPlaceholder(
+                      icon: Icons.favorite_border,
+                      message:
+                          'Aucun favori. Appuie longuement sur un morceau pour l’ajouter.',
+                    );
+                  }
+                  return TrackListView(tracks: favs);
+                },
+              ),
+              const _PlaylistsTab(),
             ],
           );
         }
         return DefaultTabController(
-          length: 4,
+          length: 6,
           child: Scaffold(
             appBar: AppBar(
               title: const Text('Bibliothèque'),
               actions: [
-                const SortButton(),
+                IconButton(
+                  tooltip: 'Trier',
+                  onPressed: () => _showSort(context),
+                  icon: const Icon(Icons.sort),
+                ),
                 IconButton(
                   tooltip: 'Actualiser',
                   onPressed: libraryController.requestAndScan,
@@ -66,6 +124,8 @@ class LibraryPage extends StatelessWidget {
                   Tab(text: 'Artistes'),
                   Tab(text: 'Albums'),
                   Tab(text: 'Dossiers'),
+                  Tab(text: 'Favoris'),
+                  Tab(text: 'Playlists'),
                 ],
               ),
             ),
@@ -114,6 +174,85 @@ class _GroupList extends StatelessWidget {
               ),
             );
           },
+        );
+      },
+    );
+  }
+}
+
+class _PlaylistsTab extends StatelessWidget {
+  const _PlaylistsTab();
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return ListenableBuilder(
+      listenable: userDataStore,
+      builder: (context, _) {
+        final lists = userDataStore.playlists;
+        return ListView(
+          children: [
+            ListTile(
+              leading: Icon(Icons.add, color: cs.primary),
+              title: const Text('Nouvelle playlist'),
+              onTap: () async {
+                final name = await askText(
+                  context,
+                  title: 'Nouvelle playlist',
+                  hint: 'Nom de la playlist',
+                );
+                if (name != null && name.trim().isNotEmpty) {
+                  await userDataStore.createPlaylist(name.trim());
+                }
+              },
+            ),
+            for (final p in lists)
+              ListTile(
+                leading: Icon(Icons.queue_music, color: cs.primary),
+                title: Text(p.name),
+                subtitle: Text('${p.paths.length} morceaux'),
+                trailing: IconButton(
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () async {
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: Text('Supprimer « ${p.name} » ?'),
+                        content: const Text(
+                          'Les musiques ne sont pas supprimées du téléphone.',
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx, false),
+                            child: const Text('Annuler'),
+                          ),
+                          FilledButton(
+                            onPressed: () => Navigator.pop(ctx, true),
+                            child: const Text('Supprimer'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (ok == true) await userDataStore.deletePlaylist(p.id);
+                  },
+                ),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => PlaylistPage(playlistId: p.id),
+                    ),
+                  );
+                },
+              ),
+            if (lists.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'Crée ta première playlist, puis ajoute des morceaux avec un appui long.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+          ],
         );
       },
     );

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 
 import 'core/services/track_style_store.dart';
+import 'core/services/user_data_store.dart';
 import 'core/settings/app_settings.dart';
 import 'core/theme/vibe_theme.dart';
 import 'features/splash/splash_page.dart';
@@ -12,12 +13,12 @@ Future<void> main() async {
     androidNotificationChannelId: 'com.williams.vibe.channel.audio',
     androidNotificationChannelName: 'Lecture Vibe',
     androidNotificationOngoing: true,
-    androidNotificationIcon: 'drawable/ic_stat_vibe',
   );
   await Future.wait([
     themeController.load(),
     appSettings.load(),
     trackStyleStore.load(),
+    userDataStore.load(),
   ]);
   runApp(const VibeApp());
 }

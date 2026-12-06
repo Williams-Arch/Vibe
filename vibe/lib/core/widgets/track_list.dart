@@ -1,18 +1,26 @@
 import 'package:flutter/material.dart';
 
-import '../models/sort_mode.dart';
 import '../models/track.dart';
 import '../services/player_controller.dart';
-import '../settings/app_settings.dart';
+import '../services/user_data_store.dart';
+import 'track_actions.dart';
+
 class TrackTile extends StatelessWidget {
   final Track track;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
-  const TrackTile({super.key, required this.track, required this.onTap});
+  const TrackTile({
+    super.key,
+    required this.track,
+    required this.onTap,
+    this.onLongPress,
+  });
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final fav = userDataStore.isFavorite(track.path);
     return ListTile(
       leading: CircleAvatar(
         backgroundColor: cs.primary.withAlpha(40),
@@ -24,57 +32,43 @@ class TrackTile extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      trailing: Text(track.durationLabel),
-      onTap: onTap,
-    );
-  }
-}
-
-/// Bouton « Trier par » (mémorisé dans les réglages).
-class SortButton extends StatelessWidget {
-  const SortButton({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: appSettings,
-      builder: (context, _) => PopupMenuButton<SortMode>(
-        tooltip: 'Trier par',
-        icon: const Icon(Icons.sort),
-        initialValue: appSettings.sortMode,
-        onSelected: appSettings.setSortMode,
-        itemBuilder: (context) => [
-          for (final m in SortMode.values)
-            CheckedPopupMenuItem<SortMode>(
-              value: m,
-              checked: m == appSettings.sortMode,
-              child: Text(m.label),
-            ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (fav) Icon(Icons.favorite, size: 16, color: cs.primary),
+          if (fav) const SizedBox(width: 6),
+          Text(track.durationLabel),
         ],
       ),
+      onTap: onTap,
+      onLongPress: onLongPress,
     );
   }
 }
 
-/// Liste de morceaux : toucher un titre lance la lecture de toute la liste.
+/// Liste de morceaux : toucher un titre lance la lecture de toute la liste,
+/// un appui long ouvre le menu (favoris, playlist).
 class TrackListView extends StatelessWidget {
   final List<Track> tracks;
+  final Playlist? fromPlaylist;
 
-  const TrackListView({super.key, required this.tracks});
+  const TrackListView({super.key, required this.tracks, this.fromPlaylist});
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: appSettings,
+      listenable: userDataStore,
       builder: (context, _) {
-        final sorted = sortTracks(tracks, appSettings.sortMode);
         return ListView.builder(
-          itemCount: sorted.length,
+          itemCount: tracks.length,
           itemExtent: 64,
           itemBuilder: (context, i) {
+            final t = tracks[i];
             return TrackTile(
-              track: sorted[i],
-              onTap: () => playerController.playQueue(sorted, i),
+              track: t,
+              onTap: () => playerController.playQueue(tracks, i),
+              onLongPress: () =>
+                  showTrackActions(context, t, fromPlaylist: fromPlaylist),
             );
           },
         );

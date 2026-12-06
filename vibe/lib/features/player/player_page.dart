@@ -8,11 +8,12 @@ import 'package:just_audio/just_audio.dart';
 
 import '../../core/models/track.dart';
 import '../../core/services/cover_loader.dart';
-import '../../core/services/library_controller.dart';
 import '../../core/services/player_controller.dart';
 import '../../core/services/track_style_store.dart';
+import '../../core/services/user_data_store.dart';
 import '../../core/settings/app_settings.dart';
 import '../../core/widgets/soon_placeholder.dart';
+import '../../core/widgets/track_actions.dart';
 
 /// Écran de lecture, style Neon Green : anneau de progression autour de la pochette.
 class PlayerPage extends StatefulWidget {
@@ -150,48 +151,78 @@ class _PlayerPageState extends State<PlayerPage>
     );
   }
 
-  void _showSleepSheet() {
+  void _snack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _onMenu(String value, Track track) {
+    switch (value) {
+      case 'timer':
+        _showTimerSheet();
+        break;
+      case 'playlist':
+        showAddToPlaylist(context, track);
+        break;
+      case 'edit':
+        _edit(track);
+        break;
+      case 'info':
+        _showInfo(track);
+        break;
+    }
+  }
+
+  Future<void> _edit(Track t) async {
+    final res = await askTrackText(context, t.title, t.artist);
+    if (res == null) return;
+    await userDataStore.setOverride(t.path, res[0], res[1]);
+  }
+
+  void _showTimerSheet() {
     showModalBottomSheet<void>(
       context: context,
       builder: (ctx) {
-        void pick(String msg, VoidCallback action) {
-          Navigator.pop(ctx);
-          action();
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(msg)));
-        }
-
         return SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               const ListTile(
-                title: Text('Minuterie d’arrêt'),
-                subtitle: Text('La musique s’arrête après ce délai'),
-              ),
-              for (final m in const [15, 30, 45, 60])
-                ListTile(
-                  leading: const Icon(Icons.bedtime_outlined),
-                  title: Text('$m minutes'),
-                  onTap: () => pick(
-                    'Arrêt dans $m minutes',
-                    () => playerController.setSleepTimer(Duration(minutes: m)),
-                  ),
-                ),
-              ListTile(
-                leading: const Icon(Icons.music_note),
-                title: const Text('À la fin du morceau'),
-                onTap: () => pick(
-                  'Arrêt à la fin du morceau',
-                  playerController.setSleepEndOfTrack,
+                title: Text(
+                  'Minuterie d’arrêt',
+                  style: TextStyle(fontWeight: FontWeight.w600),
                 ),
               ),
               if (playerController.sleepActive)
                 ListTile(
                   leading: const Icon(Icons.timer_off_outlined),
                   title: const Text('Annuler la minuterie'),
-                  onTap: () => pick('Minuterie annulée', playerController.cancelSleep),
+                  subtitle: Text(playerController.sleepLabel),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    playerController.cancelSleep();
+                    _snack('Minuterie annulée');
+                  },
                 ),
+              for (final m in const [15, 30, 45, 60])
+                ListTile(
+                  leading: const Icon(Icons.timer_outlined),
+                  title: Text('$m minutes'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    playerController.setSleepTimer(Duration(minutes: m));
+                    _snack('La musique s’arrêtera dans $m minutes');
+                  },
+                ),
+              ListTile(
+                leading: const Icon(Icons.music_note),
+                title: const Text('À la fin du morceau'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  playerController.sleepAtTrackEnd();
+                  _snack('La musique s’arrêtera à la fin du morceau');
+                },
+              ),
             ],
           ),
         );
@@ -199,67 +230,26 @@ class _PlayerPageState extends State<PlayerPage>
     );
   }
 
-  Future<void> _editTrack(Track track) async {
-    final titleCtrl = TextEditingController(text: track.title);
-    final artistCtrl = TextEditingController(text: track.artist);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Modifier le morceau'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: titleCtrl,
-              decoration: const InputDecoration(labelText: 'Titre'),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: artistCtrl,
-              decoration: const InputDecoration(labelText: 'Artiste'),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Seul le nom affiché dans Vibe change, pas le fichier.',
-              style: TextStyle(fontSize: 12),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Annuler'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Enregistrer'),
-          ),
-        ],
-      ),
-    );
-    final newTitle = titleCtrl.text;
-    final newArtist = artistCtrl.text;
-    titleCtrl.dispose();
-    artistCtrl.dispose();
-    if (ok == true) {
-      await libraryController.editTrack(track, newTitle, newArtist);
-    }
-  }
-
-  void _showInfo(Track track) {
-    final mb = track.sizeBytes / (1024 * 1024);
+  void _showInfo(Track t) {
+    final d = t.addedDate;
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Infos du morceau'),
         content: SingleChildScrollView(
-          child: Text(
-            'Titre : ${track.title}\n'
-            'Artiste : ${track.artist}\n'
-            'Album : ${track.album}\n'
-            'Durée : ${track.durationLabel}\n'
-            'Taille : ${mb.toStringAsFixed(1)} Mo\n'
-            'Dossier : ${track.folder}',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Titre : ${t.title}'),
+              Text('Artiste : ${t.artist}'),
+              Text('Album : ${t.album}'),
+              Text('Durée : ${t.durationLabel}'),
+              Text('Taille : ${t.sizeLabel}'),
+              Text('Date du fichier : ${d.day}/${d.month}/${d.year}'),
+              const SizedBox(height: 8),
+              Text('Dossier : ${t.folder}'),
+            ],
           ),
         ),
         actions: [
@@ -301,7 +291,12 @@ class _PlayerPageState extends State<PlayerPage>
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([playerController, trackStyleStore, appSettings]),
+      listenable: Listenable.merge([
+        playerController,
+        trackStyleStore,
+        appSettings,
+        userDataStore,
+      ]),
       builder: (context, _) => _buildPage(context),
     );
   }
@@ -333,23 +328,33 @@ class _PlayerPageState extends State<PlayerPage>
         title: const Text('Lecture en cours'),
         centerTitle: true,
         actions: [
-          if (playerController.sleepActive)
-            const Icon(Icons.bedtime_outlined, size: 20),
+          IconButton(
+            tooltip: 'Favori',
+            icon: Icon(
+              userDataStore.isFavorite(track.path)
+                  ? Icons.favorite
+                  : Icons.favorite_border,
+              color: userDataStore.isFavorite(track.path) ? cs.primary : null,
+            ),
+            onPressed: () => userDataStore.toggleFavorite(track.path),
+          ),
           IconButton(
             tooltip: 'Image du thème',
             icon: const Icon(Icons.image_outlined),
             onPressed: () => _showStyleSheet(track),
           ),
           PopupMenuButton<String>(
-            tooltip: 'Plus',
-            onSelected: (v) {
-              if (v == 'sleep') _showSleepSheet();
-              if (v == 'edit') _editTrack(track);
-              if (v == 'info') _showInfo(track);
-            },
-            itemBuilder: (context) => const [
-              PopupMenuItem(value: 'sleep', child: Text('Minuterie d’arrêt')),
-              PopupMenuItem(value: 'edit', child: Text('Modifier titre et artiste')),
+            onSelected: (v) => _onMenu(v, track),
+            itemBuilder: (ctx) => const [
+              PopupMenuItem(value: 'timer', child: Text('Minuterie d’arrêt')),
+              PopupMenuItem(
+                value: 'playlist',
+                child: Text('Ajouter à une playlist'),
+              ),
+              PopupMenuItem(
+                value: 'edit',
+                child: Text('Modifier titre et artiste'),
+              ),
               PopupMenuItem(value: 'info', child: Text('Infos du morceau')),
             ],
           ),
@@ -403,13 +408,6 @@ class _PlayerPageState extends State<PlayerPage>
                                   ? 0.0
                                   : (pos.inMilliseconds / total.inMilliseconds)
                                       .clamp(0.0, 1.0));
-                          final shownPos = _dragProgress != null
-                              ? Duration(
-                                  milliseconds:
-                                      (_dragProgress! * total.inMilliseconds)
-                                          .round(),
-                                )
-                              : pos;
                           return Column(
                             children: [
                               GestureDetector(
@@ -454,12 +452,30 @@ class _PlayerPageState extends State<PlayerPage>
                                 ),
                               ),
                               const SizedBox(height: 8),
+                              if (playerController.sleepActive)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Text(
+                                    'Minuterie : ${playerController.sleepLabel}',
+                                    style: tt.bodySmall?.copyWith(
+                                      color: cs.primary,
+                                    ),
+                                  ),
+                                ),
                               Row(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
-                                    _fmt(shownPos),
+                                    _fmt(
+                                      _dragProgress == null
+                                          ? pos
+                                          : Duration(
+                                              milliseconds: (_dragProgress! *
+                                                      total.inMilliseconds)
+                                                  .round(),
+                                            ),
+                                    ),
                                     style: tt.bodySmall?.copyWith(color: onBg),
                                   ),
                                   Text(

@@ -6,8 +6,9 @@ import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 
 import '../models/track.dart';
+import 'user_data_store.dart';
 
-/// Lecteur audio : file d'attente, lecture, pause, suivant, précédent...
+/// Lecteur audio : file d'attente, lecture, pause, suivant, précédent, minuterie...
 /// La lecture continue en arrière-plan avec notification (just_audio_background).
 class PlayerController extends ChangeNotifier {
   final AudioPlayer player = AudioPlayer();
@@ -16,98 +17,108 @@ class PlayerController extends ChangeNotifier {
   int _index = 0;
   bool _shuffle = false;
   LoopMode _loop = LoopMode.off;
+
   Timer? _sleepTimer;
-  DateTime? _sleepEndsAt;
-  bool _sleepEndOfTrack = false;
+  DateTime? _sleepEnd;
+  bool _sleepAtTrackEnd = false;
 
   PlayerController() {
     player.currentIndexStream.listen((i) {
       if (i != null && i != _index && i < _queue.length) {
-        if (_sleepEndOfTrack) {
-          _sleepEndOfTrack = false;
+        if (_sleepAtTrackEnd) {
+          _sleepAtTrackEnd = false;
           player.pause();
-          player.seek(Duration.zero);
         }
         _index = i;
         notifyListeners();
       }
     });
-    player.playerStateStream.listen((st) {
-      if (st.processingState == ProcessingState.completed &&
-          _sleepEndOfTrack) {
-        _sleepEndOfTrack = false;
+    player.playerStateStream.listen((s) {
+      if (_sleepAtTrackEnd && s.processingState == ProcessingState.completed) {
+        _sleepAtTrackEnd = false;
       }
       notifyListeners();
     });
   }
 
-  bool get sleepActive => _sleepEndsAt != null || _sleepEndOfTrack;
-  DateTime? get sleepEndsAt => _sleepEndsAt;
-  bool get sleepEndOfTrack => _sleepEndOfTrack;
-
-  void setSleepTimer(Duration d) {
-    cancelSleep(notify: false);
-    _sleepEndsAt = DateTime.now().add(d);
-    _sleepTimer = Timer(d, () async {
-      _sleepTimer = null;
-      _sleepEndsAt = null;
-      try {
-        await player.pause();
-      } catch (_) {}
-      notifyListeners();
-    });
-    notifyListeners();
-  }
-
-  void setSleepEndOfTrack() {
-    cancelSleep(notify: false);
-    _sleepEndOfTrack = true;
-    notifyListeners();
-  }
-
-  void cancelSleep({bool notify = true}) {
-    _sleepTimer?.cancel();
-    _sleepTimer = null;
-    _sleepEndsAt = null;
-    _sleepEndOfTrack = false;
-    if (notify) notifyListeners();
-  }
-
-  /// Met à jour un morceau de la file (après modification du titre/artiste).
-  void refreshTrack(Track t) {
-    for (var i = 0; i < _queue.length; i++) {
-      if (_queue[i].path == t.path) _queue[i] = t;
-    }
-    notifyListeners();
-  }
-
   List<Track> get queue => _queue;
-  Track? get current =>
-      (_queue.isEmpty || _index >= _queue.length) ? null : _queue[_index];
+
+  /// Morceau en cours (avec titre/artiste modifiés par l'utilisateur).
+  Track? get current => (_queue.isEmpty || _index >= _queue.length)
+      ? null
+      : userDataStore.apply(_queue[_index]);
+
   bool get playing => player.playing;
   bool get shuffle => _shuffle;
   LoopMode get loop => _loop;
 
+  // ---------- minuterie d'arrêt ----------
+  bool get sleepActive => _sleepEnd != null || _sleepAtTrackEnd;
+
+  String get sleepLabel {
+    if (_sleepAtTrackEnd) return 'À la fin du morceau';
+    final end = _sleepEnd;
+    if (end == null) return '';
+    final left = end.difference(DateTime.now());
+    final minutes = math.max(1, (left.inSeconds / 60).ceil());
+    return '$minutes min restantes';
+  }
+
+  void setSleepTimer(Duration d) {
+    cancelSleep();
+    _sleepEnd = DateTime.now().add(d);
+    _sleepTimer = Timer(d, _fadeAndPause);
+    notifyListeners();
+  }
+
+  void sleepAtTrackEnd() {
+    cancelSleep();
+    _sleepAtTrackEnd = true;
+    notifyListeners();
+  }
+
+  void cancelSleep() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepEnd = null;
+    _sleepAtTrackEnd = false;
+    notifyListeners();
+  }
+
+  Future<void> _fadeAndPause() async {
+    _sleepTimer = null;
+    _sleepEnd = null;
+    notifyListeners();
+    try {
+      for (var i = 9; i >= 0; i--) {
+        await player.setVolume(i / 10);
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+      await player.pause();
+      await player.setVolume(1.0);
+    } catch (_) {}
+  }
+
+  // ---------- lecture ----------
   Future<void> playQueue(List<Track> tracks, int index) async {
     if (tracks.isEmpty) return;
     _queue = List<Track>.from(tracks);
     _index = index;
     notifyListeners();
     try {
-      final sources = _queue
-          .map(
-            (t) => AudioSource.uri(
-              Uri.file(t.path),
-              tag: MediaItem(
-                id: t.path,
-                title: t.title,
-                artist: t.artist,
-                album: t.album,
-                duration: t.durationMs > 0 ? t.duration : null,
-              ),
-            ),
-          )
-          .toList();
+      final sources = _queue.map((raw) {
+        final t = userDataStore.apply(raw);
+        return AudioSource.uri(
+          Uri.file(t.path),
+          tag: MediaItem(
+            id: t.path,
+            title: t.title,
+            artist: t.artist,
+            album: t.album,
+            duration: t.durationMs > 0 ? t.duration : null,
+          ),
+        );
+      }).toList();
       await player.setAudioSource(
         ConcatenatingAudioSource(children: sources),
         initialIndex: index,

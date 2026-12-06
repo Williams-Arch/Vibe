@@ -5,8 +5,8 @@ class Track {
   final String album;
   final String folder;
   final int durationMs;
-  final int sizeBytes;
-  final int modifiedMs;
+  final int addedMs;
+  final int size;
 
   const Track({
     required this.path,
@@ -15,8 +15,8 @@ class Track {
     required this.album,
     required this.folder,
     required this.durationMs,
-    this.sizeBytes = 0,
-    this.modifiedMs = 0,
+    required this.addedMs,
+    required this.size,
   });
 
   Track copyWith({String? title, String? artist}) => Track(
@@ -26,11 +26,13 @@ class Track {
         album: album,
         folder: folder,
         durationMs: durationMs,
-        sizeBytes: sizeBytes,
-        modifiedMs: modifiedMs,
+        addedMs: addedMs,
+        size: size,
       );
 
   Duration get duration => Duration(milliseconds: durationMs);
+
+  DateTime get addedDate => DateTime.fromMillisecondsSinceEpoch(addedMs);
 
   String get folderName {
     final parts = folder.split('/');
@@ -45,6 +47,12 @@ class Track {
     return '$m:${s.toString().padLeft(2, '0')}';
   }
 
+  String get sizeLabel {
+    if (size <= 0) return 'inconnue';
+    final mb = size / (1024 * 1024);
+    return '${mb.toStringAsFixed(1)} Mo';
+  }
+
   Map<String, dynamic> toJson() => {
         'path': path,
         'title': title,
@@ -52,8 +60,8 @@ class Track {
         'album': album,
         'folder': folder,
         'ms': durationMs,
-        'size': sizeBytes,
-        'mod': modifiedMs,
+        'added': addedMs,
+        'size': size,
       };
 
   factory Track.fromJson(Map<String, dynamic> j) => Track(
@@ -63,7 +71,7 @@ class Track {
         album: j['album'] as String,
         folder: j['folder'] as String,
         durationMs: (j['ms'] as num).toInt(),
-        sizeBytes: ((j['size'] as num?) ?? 0).toInt(),
-        modifiedMs: ((j['mod'] as num?) ?? 0).toInt(),
+        addedMs: (j['added'] as num?)?.toInt() ?? 0,
+        size: (j['size'] as num?)?.toInt() ?? 0,
       );
 }
