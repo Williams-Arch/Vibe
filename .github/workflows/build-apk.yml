@@ -34,6 +34,9 @@ jobs:
           cp -r /tmp/keep/lib lib
           cp /tmp/keep/pubspec.yaml pubspec.yaml
 
+      - name: Configurer Android (permissions, lecture en arrière-plan)
+        run: python3 tool/patch_android.py
+
       - name: Dépendances
         run: flutter pub get
 
