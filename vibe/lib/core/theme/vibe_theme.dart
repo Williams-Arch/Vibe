@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Un thème Vibe = une palette de couleurs.
 /// (Les mises en page spéciales de l'écran de lecture viendront plus tard.)
@@ -172,16 +173,35 @@ class VibeThemes {
   ];
 }
 
-/// Garde le thème choisi et prévient l'app quand il change.
-/// (La mémorisation après fermeture de l'app viendra avec la phase 7.)
+/// Garde le thème choisi, le mémorise et prévient l'app quand il change.
 class ThemeController extends ChangeNotifier {
   VibeTheme _current = VibeThemes.neonGreen;
 
   VibeTheme get current => _current;
 
+  Future<void> load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final id = prefs.getString('theme_id');
+      if (id != null) {
+        for (final t in VibeThemes.all) {
+          if (t.id == id) _current = t;
+        }
+      }
+    } catch (_) {}
+  }
+
   void select(VibeTheme theme) {
     _current = theme;
     notifyListeners();
+    _save();
+  }
+
+  Future<void> _save() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('theme_id', _current.id);
+    } catch (_) {}
   }
 }
 

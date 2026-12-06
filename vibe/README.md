@@ -2,18 +2,17 @@
 
 Lecteur musical Android avec thèmes visuels immersifs.
 
-## État actuel : phases 1 et 2
-- Structure du projet, navigation (Accueil, Biblio, Recherche, Thèmes, Réglages)
-- Logo néon animé et écran de démarrage
-- 7 palettes de thèmes, sélection fonctionnelle dans l'onglet Thèmes
-- Écran de lecture : démo visuelle, **aucun son pour l'instant**
-- Bibliothèque, recherche, égaliseur : pas encore branchés
+## État actuel : lot 2
+- Autorisation d'accès aux musiques, détection des morceaux (mp3, wav, flac, m4a, aac, ogg, opus)
+- Bibliothèque par titres, artistes, albums, dossiers ; recherche
+- Lecteur audio : lecture, pause, suivant, précédent, aléatoire, répétition, barre de progression glissable
+- Lecture en arrière-plan avec notification
+- Image de la galerie par morceau (dans le cadre ou en fond)
+- Thème Neon Green (anneau de progression), 7 palettes de couleurs
 
-## Compiler l'APK (sans rien installer)
-1. Envoyer tous ces fichiers sur GitHub (branche `main`).
-2. Onglet **Actions** : le workflow « Build APK » se lance tout seul.
-3. Quand il est vert, ouvrir l'exécution et télécharger **vibe-apk** en bas de la page (zip contenant `app-release.apk`).
-4. Installer l'APK sur le téléphone (autoriser les sources inconnues).
+## Pas encore fait
+Playlists, favoris, égaliseur, boutique de thèmes, génération d'images par IA, autres mises en page de thèmes.
 
-## Dépendances
-Phase 1 et 2 : uniquement Flutter. Les autres (lecture audio, permissions, etc.) arriveront avec leurs phases.
+## Compiler l'APK
+Envoyer les fichiers sur GitHub (branche main) : l'onglet Actions compile l'APK
+et le publie dans la section Artifacts (vibe-apk).

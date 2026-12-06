@@ -1,41 +1,48 @@
 import 'package:flutter/material.dart';
 
-class SettingsPage extends StatefulWidget {
+import '../../core/services/library_controller.dart';
+import '../../core/settings/app_settings.dart';
+
+class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
 
   @override
-  State<SettingsPage> createState() => _SettingsPageState();
-}
-
-class _SettingsPageState extends State<SettingsPage> {
-  bool _lightEffects = false;
-
-  @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Réglages')),
-      body: ListView(
-        children: [
-          SwitchListTile(
-            title: const Text('Effets allégés'),
-            subtitle: const Text(
-              'Moins d\'animations pour économiser la batterie (sera actif avec les thèmes animés)',
-            ),
-            value: _lightEffects,
-            onChanged: (v) => setState(() => _lightEffects = v),
+    return ListenableBuilder(
+      listenable: appSettings,
+      builder: (context, _) {
+        return Scaffold(
+          appBar: AppBar(title: const Text('Réglages')),
+          body: ListView(
+            children: [
+              SwitchListTile(
+                title: const Text('Effets allégés'),
+                subtitle: const Text(
+                  'Coupe les animations de l’écran de lecture pour économiser la batterie',
+                ),
+                value: appSettings.lightEffects,
+                onChanged: appSettings.setLightEffects,
+              ),
+              ListTile(
+                leading: const Icon(Icons.refresh),
+                title: const Text('Réanalyser mes musiques'),
+                subtitle: const Text('Relance la détection des morceaux'),
+                onTap: libraryController.requestAndScan,
+              ),
+              const ListTile(
+                leading: Icon(Icons.equalizer),
+                title: Text('Égaliseur'),
+                subtitle: Text('Arrive en phase 9'),
+              ),
+              const ListTile(
+                leading: Icon(Icons.info_outline),
+                title: Text('Version'),
+                subtitle: Text('Vibe 0.2.0 (lecteur, bibliothèque, images)'),
+              ),
+            ],
           ),
-          const ListTile(
-            leading: Icon(Icons.equalizer),
-            title: Text('Égaliseur'),
-            subtitle: Text('Arrive en phase 9'),
-          ),
-          const ListTile(
-            leading: Icon(Icons.info_outline),
-            title: Text('Version'),
-            subtitle: Text('Vibe 0.1.0 (phases 1 et 2)'),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

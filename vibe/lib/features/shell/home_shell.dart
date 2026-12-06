@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/services/library_controller.dart';
+import '../../core/widgets/mini_player.dart';
 import '../home/home_page.dart';
 import '../library/library_page.dart';
 import '../search/search_page.dart';
@@ -25,9 +27,22 @@ class _HomeShellState extends State<HomeShell> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      libraryController.start();
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: IndexedStack(index: _index, children: _pages),
+      body: Column(
+        children: [
+          Expanded(child: IndexedStack(index: _index, children: _pages)),
+          const MiniPlayer(),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
         onDestinationSelected: (i) => setState(() => _index = i),
