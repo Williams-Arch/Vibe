@@ -149,7 +149,7 @@ class _SettingsPageState extends State<SettingsPage> {
               const ListTile(
                 leading: Icon(Icons.info_outline),
                 title: Text('Version'),
-                subtitle: Text('Vibe 0.3.0'),
+                subtitle: Text('Vibe 0.3.1'),
               ),
             ],
           ),
